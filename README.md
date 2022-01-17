@@ -8,4 +8,8 @@ Only one tool in here at the moment:
 
 ## Installation
 
-Just copy the files, run and hope.
+Copy all the files anywhere.
+Edit the config.yaml file
+You many need to install Python
+You may need to "pip install pyyaml requests"
+
