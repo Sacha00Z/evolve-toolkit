@@ -4,18 +4,21 @@ import requests
 import os
 import sys
 import json
+import yaml
 
-### -------- CONFIG --------- ###
-URL = "https://presalesapacstaging.quadientcloud.com.au/frontoffice/api/system/v1/tickets"
-API = "Bearer 0xAzcavRXDIVd4LgguJsTgEXAm9lEPHEmykiK4vl8B61"
-target_holder = "a.be@cee.de"  # username, or leave black for all
-### ------------------------- ###
+# obtain config from file
+with open("config.yml", "r") as f:
+    config = yaml.safe_load(f)
+
+URL = config["environment"]["cloudUrl"] + "/frontoffice/api/system/v1/tickets"
+API = "Bearer " + config["environment"]["apiKey"]
+target_holder = config["user"]["target"]  # username, or leave black for all
 
 # GET Ticket List
 headers = {"Authorization": API}
 
 if target_holder == "":
-    if input("Are you sure? (y/n) - typing 'y' will delete all tickets on the server!: ") != "y":
+    if input("Deleting all tickets for all users on the server!  Are you sure? (y/n) ") != "y":
         exit()
     params = {"offset": 0, "limit": 100}
 else:
@@ -25,6 +28,12 @@ else:
 response = requests.get(URL, headers=headers, params=params)
 ticket_list = response.json()
 
+try:
+    ticket_list["tickets"]
+except:
+    print("Check config.yml file for correct API key and cloud URL")
+    exit(1)
+
 # Delete Tickets
 for i in ticket_list["tickets"]:
     print(i)
@@ -33,3 +42,5 @@ for i in ticket_list["tickets"]:
     delete_rest_api = URL + "/" + guid
     response = requests.delete(delete_rest_api, headers=headers)
     print("Response:{}".format(response.status_code))
+else:
+    print("No more tickets with holder \"" + target_holder + "\". Done.")

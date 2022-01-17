@@ -1,3 +1,8 @@
- environment:
-     cloudUrl: https://presalesapacstaging.quadientcloud.com.au/
-     apiKey: 0xAzcavRXDIVd4LgguJsTgEXAm9lEPHEmykiK4vl8B61
+--- 
+environment: 
+  apiKey: "0xByacxSXVIIT4LdemoOeXaMPLe9rQPHEmyhiK4vl7B63"
+  cloudUrl: "https://presalesapacstaging.quadientcloud.com.au"
+  # cloudUrl should not have a trailing slash or any subdirectory
+user: 
+  target: s.trube@quadient.com
+  # or... target: "" for all users
