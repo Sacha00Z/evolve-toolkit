@@ -1,0 +1,13 @@
+[project]
+name = "evolve-toolkit-ticket-cleaner"
+version = "0.1.0"
+description = "CLI tool to delete Inspire Evolve Front Office tickets."
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "requests>=2.30.0",
+    "PyYAML>=6.0",
+]
+
+[project.scripts]
+evolve-ticket-cleaner = "ticket_cleaner:main"
