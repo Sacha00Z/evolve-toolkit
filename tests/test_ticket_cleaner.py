@@ -117,5 +117,26 @@ class MainRetentionTests(unittest.TestCase):
         self.assertEqual(self.run_main(self.tickets(), "--dry-run"), [])
 
 
+    def test_environment_printed_before_confirmation_without_api_key(self):
+        events = []
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.yml"
+            config.write_text(
+                "environment:\n  apiKey: secret-key\n  cloudUrl: https://demo.test\n",
+                encoding="utf-8",
+            )
+            argv = ["ticket_cleaner.py", "-c", str(config), "--all"]
+            with mock.patch.object(sys, "argv", argv), mock.patch(
+                "builtins.print", side_effect=lambda *a, **k: events.append(("print", " ".join(map(str, a))))
+            ), mock.patch.object(
+                ticket_cleaner, "confirm", side_effect=lambda p: events.append(("confirm", p)) or False
+            ):
+                self.assertEqual(ticket_cleaner.main(), 0)
+        kinds = [kind for kind, _ in events]
+        self.assertIn(("print", "Environment: https://demo.test"), events)
+        self.assertLess(events.index(("print", "Environment: https://demo.test")), kinds.index("confirm"))
+        self.assertFalse(any("secret-key" in text for _, text in events))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -192,6 +192,8 @@ def main() -> int:
         print("You must specify --user EMAIL or --all.")
         return 1
 
+    print(f"Environment: {config['environment']['cloudUrl']}")
+
     if args.all and not args.yes:
         if not confirm("Deleting tickets older than one month for all users! Are you sure? (y/n) "):
             print("Aborted.")
