@@ -6,9 +6,15 @@ from pathlib import Path
 from unittest import mock
 
 import ticket_cleaner
-from ticket_cleaner import parse_created, retention_cutoff, select_expired_tickets
+from ticket_cleaner import (
+    created_before_filter,
+    fetch_tickets,
+    parse_created,
+    retention_cutoff,
+    select_expired_tickets,
+)
 
-FORMAT = ticket_cleaner.CREATED_FORMAT
+FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class RetentionCutoffTests(unittest.TestCase):
@@ -49,10 +55,33 @@ class SelectExpiredTicketsTests(unittest.TestCase):
         ]
         self.assertEqual(select_expired_tickets(tickets, self.now), [])
 
-    def test_parse_created_reads_api_format_as_utc(self):
+    def test_parse_created_accepts_optional_fractional_seconds(self):
+        cases = [
+            ("2025-01-02T03:04:05Z", 0),
+            ("2025-01-02T03:04:05.000Z", 0),
+            ("2025-01-02T03:04:05.250Z", 250000),
+        ]
+        for value, micros in cases:
+            with self.subTest(value=value):
+                self.assertEqual(
+                    parse_created(value),
+                    datetime(2025, 1, 2, 3, 4, 5, micros, tzinfo=timezone.utc),
+                )
+
+
+class CreatedFilterTests(unittest.TestCase):
+    def test_filter_uses_lt_operator_with_offset(self):
+        cutoff = datetime(2025, 2, 28, 20, 30, tzinfo=timezone(timedelta(hours=11)))
+        self.assertEqual(created_before_filter(cutoff), "lt:2025-02-28T09:30:00+00:00")
+
+    def test_fetch_sends_created_filter(self):
+        response = mock.Mock()
+        response.json.return_value = {"tickets": []}
+        cutoff = datetime(2025, 2, 28, 9, 30, tzinfo=timezone.utc)
+        with mock.patch.object(ticket_cleaner.requests, "get", return_value=response) as get:
+            list(fetch_tickets("https://x/tickets", {}, None, 100, cutoff))
         self.assertEqual(
-            parse_created("2025-01-02T03:04:05Z"),
-            datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            get.call_args.kwargs["params"]["created"], "lt:2025-02-28T09:30:00+00:00"
         )
 
 
