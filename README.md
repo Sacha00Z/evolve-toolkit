@@ -2,6 +2,13 @@
 
 Command-line utility to delete Inspire Evolve Front Office tickets.
 
+Tickets from the last month are always kept. Only tickets whose `created`
+timestamp is earlier than the same time on the same day last month are deleted
+(capped to the last day of that month, e.g. 31 March keeps tickets since
+28/29 February). The list request filters with `created=lt:<cutoff>`, and
+each returned ticket is re-checked locally: tickets with a missing or
+unreadable `created` value are kept.
+
 ## Install
 
 ```bash

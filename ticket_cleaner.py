@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import argparse
 import sys
+from calendar import monthrange
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import requests
 import yaml
 
 DEFAULT_CONFIG_FILE = "config.yml"
+CREATED_FORMATS = ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def load_config(path: Path) -> Dict[str, Any]:
@@ -38,9 +41,47 @@ def build_ticket_url(cloud_url: str) -> str:
     return cloud_url.rstrip("/") + "/frontoffice/api/system/v1/tickets"
 
 
+def retention_cutoff(now: datetime) -> datetime:
+    now = now.astimezone(timezone.utc)
+    year, month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+    return now.replace(year=year, month=month, day=min(now.day, monthrange(year, month)[1]))
+
+
+def parse_created(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str):
+        return None
+    for fmt in CREATED_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def created_before_filter(cutoff: datetime) -> str:
+    """Server-side `created` query filter, format [lt:yyyy-MM-dd'T'HH:mm:ssXXX]."""
+    return "lt:" + cutoff.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+
+
+def select_expired_tickets(
+    tickets: List[Dict[str, Any]], now: datetime
+) -> List[Dict[str, Any]]:
+    """Return tickets created before the one-month cutoff; others are kept."""
+    cutoff = retention_cutoff(now)
+    expired = []
+    for ticket in tickets:
+        created = parse_created(ticket.get("created"))
+        if created is not None and created < cutoff:
+            expired.append(ticket)
+    return expired
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Delete ticket records from Inspire Evolve Front Office."
+        description=(
+            "Delete Inspire Evolve Front Office tickets older than one month. "
+            "Tickets created within the last month are kept."
+        )
     )
     parser.add_argument(
         "-c",
@@ -54,13 +95,13 @@ def parse_args() -> argparse.Namespace:
         "-u",
         "--user",
         metavar="EMAIL",
-        help="Delete tickets belonging to the specified user email.",
+        help="Delete old tickets belonging to the specified user email.",
     )
     scope.add_argument(
         "-a",
         "--all",
         action="store_true",
-        help="Delete tickets for all users.",
+        help="Delete old tickets for all users.",
     )
 
     parser.add_argument(
@@ -94,6 +135,7 @@ def fetch_tickets(
     headers: Dict[str, str],
     holder: Optional[str],
     page_size: int,
+    created_before: Optional[datetime] = None,
 ) -> Iterator[Dict[str, Any]]:
     offset = 0
 
@@ -101,6 +143,8 @@ def fetch_tickets(
         params = {"offset": offset, "limit": page_size}
         if holder is not None:
             params["holder"] = holder
+        if created_before is not None:
+            params["created"] = created_before_filter(created_before)
 
         response = requests.get(url, headers=headers, params=params, timeout=30)
         response.raise_for_status()
@@ -148,32 +192,51 @@ def main() -> int:
         print("You must specify --user EMAIL or --all.")
         return 1
 
+    print(f"Environment: {config['environment']['cloudUrl']}")
+
     if args.all and not args.yes:
-        if not confirm("Deleting all tickets for all users! Are you sure? (y/n) "):
+        if not confirm("Deleting tickets older than one month for all users! Are you sure? (y/n) "):
             print("Aborted.")
             return 0
 
     if target_holder is not None and not args.yes:
-        if not confirm(f"Delete tickets for {scope_description}? (y/n) "):
+        if not confirm(f"Delete tickets older than one month for {scope_description}? (y/n) "):
             print("Aborted.")
             return 0
 
-    print(f"Loading ticket list for {scope_description}...")
+    now = datetime.now(timezone.utc)
+    cutoff = retention_cutoff(now)
+    print(
+        f"Loading tickets created before {cutoff:%Y-%m-%d %H:%M} UTC "
+        f"for {scope_description}..."
+    )
     try:
-        tickets = list(fetch_tickets(ticket_url, headers, target_holder, args.page_size))
+        tickets = list(
+            fetch_tickets(ticket_url, headers, target_holder, args.page_size, cutoff)
+        )
     except requests.exceptions.RequestException as exc:
         print(f"Request failed: {exc}")
         return 2
 
     if not tickets:
-        print("No tickets found.")
+        print("No tickets older than one month found.")
         return 0
 
-    print(f"Found {len(tickets)} ticket(s).")
+    found = len(tickets)
+    tickets = select_expired_tickets(tickets, now)
+    print(
+        f"Found {found} ticket(s); keeping {found - len(tickets)} "
+        f"(created in the last month or undated), "
+        f"{len(tickets)} older ticket(s) to delete."
+    )
+    if not tickets:
+        return 0
+
     if args.dry_run:
         for ticket in tickets:
             print(
-                f"- {ticket.get('guid')}  holder={ticket.get('holder')}"
+                f"- {ticket.get('guid')}  created={ticket.get('created')}  "
+                f"holder={ticket.get('holder')}"
             )
         return 0
 
